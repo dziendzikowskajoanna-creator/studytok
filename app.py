@@ -10,6 +10,14 @@ from PIL import Image, ImageDraw, ImageFont
 
 load_dotenv()
 st.set_page_config(page_title="StudyTok", page_icon="🎬", layout="wide")
+
+VOICE_PRESETS = {
+    "Męski, spokojny i niski": ("onyx", "Mów po polsku spokojnym, niskim, ciepłym męskim głosem. Tempo umiarkowane, wyraźna dykcja, naturalne pauzy. Brzmij jak opanowany wykładowca tłumaczący materiał studentom. Bez przesadnej teatralności."),
+    "Męski, ciepły i naturalny": ("echo", "Mów po polsku ciepłym, naturalnym męskim głosem. Tempo umiarkowane, wyraźna dykcja i łagodne intonacje."),
+    "Neutralny, spokojny": ("alloy", "Mów po polsku spokojnie i naturalnie, z wyraźną dykcją i umiarkowanym tempem.")
+}
+selected_voice = st.selectbox("🎙️ Głos lektora", list(VOICE_PRESETS.keys()), index=0, help="Możesz zmienić głos przed wygenerowaniem filmu.")
+voice_name, voice_instructions = VOICE_PRESETS[selected_voice]
 st.markdown("""
 <style>
 .stApp {background:#080a10;color:#f5f6fa}
@@ -49,14 +57,14 @@ MATERIAŁ:
         messages=[{"role":"user","content":prompt}],response_format={"type":"json_object"})
     return json.loads(r.choices[0].message.content)["lessons"]
 
-def render_video(lesson,index):
+def render_video(lesson,index,voice_name,voice_instructions):
     """Render a minimalist, motion-led educational short in the reference style."""
     key=os.getenv("OPENAI_API_KEY","")
     if not key: raise RuntimeError("Brak OPENAI_API_KEY.")
     client=OpenAI(api_key=key)
     out=Path("output"); out.mkdir(exist_ok=True)
     mp3=out/f"lesson_{index+1}.mp3"; mp4=out/f"lesson_{index+1}.mp4"
-    speech=client.audio.speech.create(model="tts-1",voice="nova",input=lesson["voiceover"])
+    speech=client.audio.speech.create(model="gpt-4o-mini-tts",voice=voice_name,instructions=voice_instructions,input=lesson["voiceover"])
     speech.stream_to_file(str(mp3))
     probe=subprocess.run(["ffprobe","-v","error","-show_entries","format=duration","-of","default=noprint_wrappers=1:nokey=1",str(mp3)],capture_output=True,text=True)
     if probe.returncode: raise RuntimeError("Nie udało się odczytać długości nagrania: "+probe.stderr[-500:])
@@ -243,7 +251,7 @@ if lessons:
             if st.button("🎙️ Wygeneruj film",key=f"video{i}"):
                 try:
                     with st.spinner("Generuję dłuższego lektora i dynamiczny film ze zmieniającymi się scenami…"):
-                        path=render_video(lesson,i)
+                        path=render_video(lesson,i,voice_name,voice_instructions)
                         st.session_state.videos[i]=str(path)
                     st.success("Film gotowy — odśwież feed.")
                     st.rerun()
@@ -260,4 +268,4 @@ if lessons:
                 )
             st.divider()
 
-st.caption("StudyTok · Wersja beta. Filmy zawierają kilka animowanych scen; generowanie treści i lektora wymaga klucza API OpenAI. Nie przesyłaj dokumentów z danymi osobowymi.")
+st.caption("StudyTok · Wersja beta. Filmy zawierają kilka animowanych scen; głos lektora wybierasz z listy. Generowanie treści i lektora wymaga klucza API OpenAI. Nie przesyłaj dokumentów z danymi osobowymi.")

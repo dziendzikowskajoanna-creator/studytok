@@ -1,4 +1,4 @@
-import os, io, json, subprocess, textwrap, base64, html
+import os, io, json, subprocess, textwrap, base64, html, math, random
 from pathlib import Path
 import streamlit as st
 import streamlit.components.v1 as components
@@ -39,7 +39,8 @@ def make_scripts(source,count=10):
     if not key: raise RuntimeError("Dodaj OPENAI_API_KEY w ustawieniach Secrets aplikacji.")
     client=OpenAI(api_key=key)
     prompt=f"""Na podstawie materiału źródłowego przygotuj dokładnie {count} odrębnych mini-lekcji do krótkich filmów edukacyjnych po polsku.
-Każda lekcja: chwytliwy tytuł, tekst lektora 80-120 słów, 3-5 krótkich napisów ekranowych.
+Każda lekcja: chwytliwy tytuł, tekst lektora 250-350 słów (około 2-3 minuty mówienia), 6-8 krótkich napisów ekranowych.
+Każda lekcja ma być pełnym, zrozumiałym miniwykładem, a nie skrótem. Dodaj przykłady tylko jeśli wynikają ze źródła.
 Trzymaj się materiału, nie dopowiadaj niepotwierdzonych faktów.
 Zwróć wyłącznie JSON: {{ "lessons": [{{"title":"...","voiceover":"...","captions":["..."]}}] }}
 MATERIAŁ:
@@ -52,34 +53,74 @@ def render_video(lesson,index):
     key=os.getenv("OPENAI_API_KEY","")
     if not key: raise RuntimeError("Brak OPENAI_API_KEY.")
     client=OpenAI(api_key=key)
-    speech=client.audio.speech.create(model="tts-1",voice="nova",input=lesson["voiceover"])
     out=Path("output"); out.mkdir(exist_ok=True)
-    mp3=out/f"lesson_{index+1}.mp3"; mp4=out/f"lesson_{index+1}.mp4"; png=out/f"card_{index+1}.png"
+    mp3=out/f"lesson_{index+1}.mp3"; mp4=out/f"lesson_{index+1}.mp4"
+    speech=client.audio.speech.create(model="tts-1",voice="nova",input=lesson["voiceover"])
     speech.stream_to_file(str(mp3))
+
+    probe=subprocess.run(["ffprobe","-v","error","-show_entries","format=duration","-of","default=noprint_wrappers=1:nokey=1",str(mp3)],capture_output=True,text=True)
+    if probe.returncode: raise RuntimeError("Nie udało się odczytać długości nagrania: "+probe.stderr[-500:])
+    total=max(12.0,float(probe.stdout.strip()))
+    captions=lesson.get("captions",[]) or [lesson.get("title","Najważniejsze informacje")]
+    title=lesson.get("title","Mini lekcja")
     W,H=1080,1920
-    img=Image.new("RGB",(W,H),(16,21,34)); d=ImageDraw.Draw(img)
     try:
         regular="/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
         bold="/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
-        tf=ImageFont.truetype(bold,66); bf=ImageFont.truetype(regular,43); sf=ImageFont.truetype(regular,34)
-    except OSError: tf=bf=sf=ImageFont.load_default()
-    d.rounded_rectangle((70,180,1010,1740),radius=48,fill=(37,45,64),outline=(104,119,150),width=4)
-    d.text((120,250),"STUDYTOK  •  MINI LEKCJA",font=sf,fill=(160,190,255))
-    y=360
-    for line in textwrap.wrap(lesson.get("title","Mini lekcja"),width=22):
-        d.text((120,y),line,font=tf,fill="white"); y+=88
-    y+=80
-    for cap in lesson.get("captions",[]):
-        for line in textwrap.wrap("• "+cap,width=32):
-            d.text((130,y),line,font=bf,fill=(230,235,245)); y+=62
-        y+=30
-        if y>1570: break
-    img.save(png)
-    cmd=["ffmpeg","-y","-loop","1","-framerate","25","-i",str(png),"-i",str(mp3),
-         "-c:v","libx264","-tune","stillimage","-c:a","aac","-b:a","192k",
-         "-shortest","-pix_fmt","yuv420p",str(mp4)]
-    result=subprocess.run(cmd,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
-    if result.returncode: raise RuntimeError("FFmpeg: "+result.stderr[-1200:])
+        title_font=ImageFont.truetype(bold,78); body_font=ImageFont.truetype(bold,58); small_font=ImageFont.truetype(regular,32)
+    except OSError:
+        title_font=body_font=small_font=ImageFont.load_default()
+    palettes=[((10,20,42),(36,72,112),(92,72,170)),((27,17,42),(90,40,100),(180,70,100)),((7,38,43),(16,100,95),(62,160,130)),((38,25,10),(120,72,20),(210,145,55)),((20,25,35),(55,65,95),(100,120,180)),((30,15,20),(120,35,55),(210,80,95)),((10,30,35),(20,95,120),(60,170,190)),((25,20,45),(70,55,130),(145,115,220))]
+    scene_count=max(5,min(8,len(captions)))
+    per_scene=total/scene_count
+    clip_paths=[]
+    for i in range(scene_count):
+        cap=str(captions[i % len(captions)])
+        c1,c2,c3=palettes[i % len(palettes)]
+        img=Image.new("RGB",(W,H)); pix=img.load()
+        for y in range(H):
+            t=y/H
+            col=tuple(int(c1[k]*(1-t)+c2[k]*t) for k in range(3))
+            for x in range(W): pix[x,y]=col
+        d=ImageDraw.Draw(img,"RGBA")
+        # dynamic graphic motif, different on every scene
+        d.ellipse((650-i*25,130,1190-i*25,670),fill=(*c3,95))
+        d.ellipse((-230+i*38,1220,470+i*38,1920),fill=(*c3,70))
+        d.rounded_rectangle((70,115,1010,1805),radius=55,outline=(255,255,255,80),width=4)
+        d.text((120,190),f"STUDYTOK  /  {i+1:02d}",font=small_font,fill=(190,215,255,255))
+        if i==0:
+            y=440
+            for line in textwrap.wrap(title,width=20):
+                d.text((115,y),line,font=title_font,fill=(255,255,255,255),stroke_width=1); y+=105
+            d.rounded_rectangle((120,1050,960,1064),radius=7,fill=(*c3,255))
+            d.text((120,1125),"ZACZYNAMY",font=body_font,fill=(255,255,255,255))
+        else:
+            d.text((120,420),f"PUNKT {i:02d}",font=small_font,fill=(190,215,255,255))
+            wrapped=textwrap.wrap(cap,width=23)
+            y=600
+            for line in wrapped[:6]:
+                d.text((120,y),line,font=body_font,fill=(255,255,255,255),stroke_width=1); y+=82
+            # animated-looking accent bars and progress indicator
+            d.rounded_rectangle((120,1320,960,1344),radius=12,fill=(255,255,255,65))
+            d.rounded_rectangle((120,1320,120+840*(i+1)/scene_count,1344),radius=12,fill=(*c3,255))
+            d.text((120,1400),"ZAPAMIĘTAJ TEN ELEMENT",font=small_font,fill=(225,235,255,255))
+        d.text((120,1690),"KRÓTKA LEKCJA • TOKSYKOLOGIA",font=small_font,fill=(210,220,240,220))
+        image_path=out/f"scene_{index+1}_{i+1}.png"; img.save(image_path)
+        clip_path=out/f"scene_{index+1}_{i+1}.mp4"
+        frames=max(1,int(round(per_scene*25)))
+        zoom_expr="min(zoom+0.0007,1.045)" if i%2==0 else "if(lte(zoom,1.0),1.045,max(1.0,zoom-0.0007))"
+        vf=f"zoompan=z='{zoom_expr}':d={frames}:s=1080x1920:fps=25,format=yuv420p"
+        cmd=["ffmpeg","-y","-loop","1","-i",str(image_path),"-vf",vf,"-t",f"{per_scene:.3f}","-an","-c:v","libx264","-preset","veryfast","-pix_fmt","yuv420p",str(clip_path)]
+        result=subprocess.run(cmd,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+        if result.returncode: raise RuntimeError("FFmpeg scena: "+result.stderr[-1000:])
+        clip_paths.append(clip_path)
+    concat_file=out/f"concat_{index+1}.txt"
+    concat_file.write_text("\n".join(f"file '{x.resolve()}'" for x in clip_paths),encoding="utf-8")
+    silent=out/f"silent_{index+1}.mp4"
+    r=subprocess.run(["ffmpeg","-y","-f","concat","-safe","0","-i",str(concat_file),"-c","copy",str(silent)],capture_output=True,text=True)
+    if r.returncode: raise RuntimeError("Łączenie scen: "+r.stderr[-1000:])
+    r=subprocess.run(["ffmpeg","-y","-i",str(silent),"-i",str(mp3),"-c:v","copy","-c:a","aac","-b:a","192k","-shortest","-movflags","+faststart",str(mp4)],capture_output=True,text=True)
+    if r.returncode: raise RuntimeError("Dodawanie lektora: "+r.stderr[-1000:])
     return mp4
 
 def render_feed(lessons,videos):
@@ -136,7 +177,7 @@ lessons=st.session_state.get("lessons",[])
 videos=st.session_state.get("videos",{})
 if lessons:
     st.subheader("📱 Twój feed StudyTok")
-    st.caption("To jest widok do przewijania jak w TikToku — jedna lekcja na ekran. Wygenerowane filmy pojawią się w odpowiednich kartach.")
+    st.caption("To jest widok do przewijania jak w TikToku — jedna lekcja na ekran. Filmy mają kilka zmieniających się scen i delikatny ruch obrazu.")
     render_feed(lessons,videos)
     with st.expander("✏️ Edytuj lekcje i generuj filmy",expanded=False):
         for i,lesson in enumerate(lessons):
@@ -146,7 +187,7 @@ if lessons:
             st.caption("Napisy: "+" · ".join(lesson.get("captions",[])))
             if st.button("🎙️ Wygeneruj film",key=f"video{i}"):
                 try:
-                    with st.spinner("Generuję lektora i film…"):
+                    with st.spinner("Generuję dłuższego lektora i dynamiczny film ze zmieniającymi się scenami…"):
                         path=render_video(lesson,i)
                         st.session_state.videos[i]=str(path)
                     st.success("Film gotowy — odśwież feed.")
@@ -164,4 +205,4 @@ if lessons:
                 )
             st.divider()
 
-st.caption("StudyTok · Wersja beta. Feed przewijany pionowo; generowanie treści i lektora wymaga klucza API OpenAI. Nie przesyłaj dokumentów z danymi osobowymi.")
+st.caption("StudyTok · Wersja beta. Filmy zawierają kilka animowanych scen; generowanie treści i lektora wymaga klucza API OpenAI. Nie przesyłaj dokumentów z danymi osobowymi.")

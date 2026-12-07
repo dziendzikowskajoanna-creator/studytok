@@ -1,10 +1,11 @@
-import os, re, io, json, tempfile, subprocess
+import os, re, io, json, tempfile, subprocess, textwrap
 from pathlib import Path
 import streamlit as st
 from dotenv import load_dotenv
 from pypdf import PdfReader
 from pptx import Presentation
 from openai import OpenAI
+from PIL import Image, ImageDraw, ImageFont
 
 load_dotenv()
 st.set_page_config(page_title="StudyTok", page_icon="🎬", layout="wide")
@@ -57,23 +58,51 @@ MATERIAŁ:
     return json.loads(response.choices[0].message.content)["lessons"]
 
 def render_video(lesson, index):
-    # Portrait MP4 with animated text cards, using ffmpeg and OpenAI TTS.
+    # Render a robust portrait title/caption card, then mux the generated voiceover.
     key=os.getenv("OPENAI_API_KEY","")
     if not key: raise RuntimeError("Brak OPENAI_API_KEY.")
     client=OpenAI(api_key=key)
     audio=client.audio.speech.create(model="tts-1",voice="nova",input=lesson["voiceover"])
     outdir=Path("output"); outdir.mkdir(exist_ok=True)
-    mp3=outdir/f"lesson_{index+1}.mp3"; mp4=outdir/f"lesson_{index+1}.mp4"
+    mp3=outdir/f"lesson_{index+1}.mp3"
+    mp4=outdir/f"lesson_{index+1}.mp4"
+    png=outdir/f"card_{index+1}.png"
     audio.stream_to_file(str(mp3))
-    title=lesson["title"].replace(":", " ").replace("'", "")
-    captions="\\n".join(lesson.get("captions",[])).replace(":", " ")
-    # ffmpeg drawtext font path may vary by host; use simple text card.
-    textfile=outdir/f"caption_{index+1}.txt"
-    textfile.write_text(title+"\\n\\n"+captions,encoding="utf-8")
-    cmd=["ffmpeg","-y","-loop","1","-f","lavfi","-i","color=c=0x101522:s=1080x1920:r=25",
-         "-i",str(mp3),"-vf",f"drawtext=textfile='{textfile.resolve()}':fontcolor=white:fontsize=58:x=(w-text_w)/2:y=(h-text_h)/2:line_spacing=28:box=1:boxcolor=0x252d40@0.9:boxborderw=40",
-         "-c:v","libx264","-tune","stillimage","-c:a","aac","-b:a","192k","-shortest","-pix_fmt","yuv420p",str(mp4)]
-    subprocess.run(cmd,check=True,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
+
+    # Create the visual with Pillow instead of FFmpeg drawtext (avoids filter/font/path errors).
+    W,H=1080,1920
+    img=Image.new("RGB",(W,H),(16,21,34))
+    draw=ImageDraw.Draw(img)
+    font_path="/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+    bold_path="/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+    try:
+        title_font=ImageFont.truetype(bold_path,66)
+        body_font=ImageFont.truetype(font_path,43)
+        small_font=ImageFont.truetype(font_path,34)
+    except OSError:
+        title_font=body_font=small_font=ImageFont.load_default()
+    draw.rounded_rectangle((70,180,1010,1740),radius=48,fill=(37,45,64),outline=(104,119,150),width=4)
+    draw.text((120,250),"STUDYTOK  •  MINI LEKCJA",font=small_font,fill=(160,190,255))
+    title=lesson.get("title","Mini lekcja")
+    y=360
+    for line in textwrap.wrap(title,width=22):
+        draw.text((120,y),line,font=title_font,fill=(255,255,255))
+        y += 88
+    y += 90
+    for caption in lesson.get("captions",[]):
+        wrapped=textwrap.wrap("• "+caption,width=32)
+        for line in wrapped:
+            draw.text((130,y),line,font=body_font,fill=(230,235,245))
+            y += 62
+        y += 35
+        if y > 1570: break
+    img.save(png)
+    cmd=["ffmpeg","-y","-loop","1","-framerate","25","-i",str(png),"-i",str(mp3),
+         "-c:v","libx264","-tune","stillimage","-c:a","aac","-b:a","192k",
+         "-shortest","-pix_fmt","yuv420p",str(mp4)]
+    result=subprocess.run(cmd,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+    if result.returncode != 0:
+        raise RuntimeError("FFmpeg nie utworzył MP4: "+result.stderr[-1800:])
     return mp4
 
 st.write("")

@@ -12,10 +12,10 @@ load_dotenv()
 st.set_page_config(page_title="StudyTok", page_icon="🎬", layout="wide")
 
 VOICE_PRESETS = {
-    "Męski, ciepły narrator dokumentalny (polecany)": ("echo", "Mów po polsku ciepłym, pełnym, naturalnym męskim głosem. Brzmij jak profesjonalny narrator filmu edukacyjnego lub dokumentalnego. Prowadź narrację dynamicznie, ale bez pośpiechu: zmieniaj intonację zgodnie ze znaczeniem zdań, delikatnie podkreślaj kluczowe informacje, ożywiaj głos przy ciekawostkach i ważnych faktach, a przy wyjaśnieniach zwalniaj. Rób krótkie, naturalne pauzy między myślami. Zachowaj przyjemną, niewymuszoną barwę i wyraźną polską dykcję. Nie brzmi monotonnie, nie czytaj jak automat ani jak prezenter reklamowy."),
-    "Męski, niski i spokojny": ("onyx", "Mów po polsku niskim, ciepłym, spokojnym męskim głosem. Zachowaj naturalną dynamikę intonacji, wyraźną dykcję i krótkie pauzy. Podkreślaj ważne informacje bez przesadnej teatralności."),
-    "Męski, naturalny i energiczniejszy": ("echo", "Mów po polsku naturalnym, ciepłym męskim głosem. Prowadź narrację żywo i angażująco, ze zmienną intonacją, wyraźnym akcentowaniem najważniejszych pojęć i naturalnymi pauzami. Nie przyspieszaj nadmiernie i unikaj monotonii."),
-    "Neutralny, spokojny": ("alloy", "Mów po polsku spokojnie i naturalnie, z wyraźną dykcją, umiarkowanym tempem i subtelną zmianą intonacji.")
+    "Męski, ciepły narrator dokumentalny (polecany)": ("echo", "Mów po polsku jak rodzimy użytkownik języka polskiego z Polski. Używaj naturalnej polskiej wymowy i polskiej melodii zdania. Bez angielskiego akcentu, bez angielskiej intonacji, bez anglicyzowania samogłosek i spółgłosek. Ciepły, pełny, naturalny męski głos. Brzmij jak profesjonalny narrator filmu edukacyjnego lub dokumentalnego. Prowadź narrację dynamicznie, ale bez pośpiechu: zmieniaj intonację zgodnie ze znaczeniem zdań, delikatnie podkreślaj kluczowe informacje, ożywiaj głos przy ciekawostkach i ważnych faktach, a przy wyjaśnieniach zwalniaj. Rób krótkie, naturalne pauzy między myślami. Zachowaj przyjemną, niewymuszoną barwę i wyraźną polską dykcję. Nie brzmi monotonnie, nie czytaj jak automat ani jak prezenter reklamowy."),
+    "Męski, niski i spokojny": ("onyx", "Mów po polsku jak rodzimy użytkownik języka polskiego z Polski, z naturalną polską wymową i intonacją; bez angielskiego akcentu. Niskim, ciepłym, spokojnym męskim głosem. Zachowaj naturalną dynamikę intonacji, wyraźną dykcję i krótkie pauzy. Podkreślaj ważne informacje bez przesadnej teatralności."),
+    "Męski, naturalny i energiczniejszy": ("echo", "Mów po polsku jak rodzimy użytkownik języka polskiego z Polski, z naturalną polską wymową i intonacją; bez angielskiego akcentu. Naturalnym, ciepłym męskim głosem. Prowadź narrację żywo i angażująco, ze zmienną intonacją, wyraźnym akcentowaniem najważniejszych pojęć i naturalnymi pauzami. Nie przyspieszaj nadmiernie i unikaj monotonii."),
+    "Neutralny, spokojny": ("alloy", "Mów po polsku z naturalną polską wymową i intonacją, bez angielskiego akcentu. Spokojnie i naturalnie, z wyraźną dykcją, umiarkowanym tempem i subtelną zmianą intonacji.")
 }
 selected_voice = st.selectbox("🎙️ Głos lektora", list(VOICE_PRESETS.keys()), index=0, help="Polecany jest ciepły, dynamiczny narrator dokumentalny. Zmień głos przed generowaniem filmu.")
 voice_name, voice_instructions = VOICE_PRESETS[selected_voice]
@@ -108,44 +108,94 @@ def render_video(lesson,index,voice_name,voice_instructions):
         d.ellipse((cx-int(180*scale),cy+int(440*scale),cx+int(180*scale),cy+int(480*scale)),outline=(110,110,110,130),width=4)
 
     def draw_visual(d,kind,phase):
-        ink=(12,12,12,255); grey=(130,130,130,180); cx=540; cy=940
-        # thin perspective floor grid, matching the clean monochrome reference
+        """Draw a different editorial medical illustration for each scene."""
+        import hashlib
+        ink=(12,12,12,255); grey=(125,125,125,170); pale=(225,225,220,255)
+        cx=540; cy=940
+        seed=int(hashlib.sha256(f"{title}|{kind}|{phase}|{index}".encode()).hexdigest()[:8],16)
+        rng=random.Random(seed)
+        # Subtle perspective grid, varied per scene so the background is not identical.
+        grid_y=1380 + (phase%3)*28
         for off in range(-500,501,125):
-            d.line((cx+off,1450,cx+off//4,1200),fill=(0,0,0,18),width=2)
-        for yy in (1260,1320,1390,1470): d.line((120,yy,960,yy),fill=(0,0,0,18),width=2)
-        if any(k in kind.lower() for k in ["alkohol","człowiek","organizm","pacjent","objaw","zatruc"]):
-            draw_person(d,cx,cy-250,0.82)
-            # moving path / particles around the figure
-            for j in range(9):
-                x=300+(j*91+phase*37)%480; y=600+(j*137+phase*61)%720
-                d.ellipse((x-9,y-9,x+9,y+9),fill=ink)
-            d.arc((260,620,820,1280),190,345,fill=grey,width=5)
-        elif any(k in kind.lower() for k in ["neuron","nerw","mózg","methemoglob","krew","transport"]):
-            pts=[(260,850),(420,720),(580,880),(760,690),(850,950),(620,1080),(390,1050)]
+            d.line((cx+off,grid_y,cx+off//4,grid_y-230),fill=(0,0,0,15),width=2)
+        for yy in (grid_y-180,grid_y-120,grid_y-60,grid_y):
+            d.line((110,yy,970,yy),fill=(0,0,0,14),width=2)
+
+        topic=kind.lower()
+        archetypes=["molecule","timeline","bars","person","organ","pills","warning","network","wave","flow"]
+        if any(k in topic for k in ["alkohol","etanol","wódka","napój"]):
+            archetypes += ["bottle","liver","stomach"]
+        if any(k in topic for k in ["oddech","tlen","co","czad","gaz"]):
+            archetypes += ["lungs","lungs","gas"]
+        if any(k in topic for k in ["serc","krąż","krew","hemoglob"]):
+            archetypes += ["heart","blood"]
+        if any(k in topic for k in ["lek","dawk","tablet","farmak","odtrut"]):
+            archetypes += ["pills","capsule"]
+        art=archetypes[(phase + rng.randrange(len(archetypes))) % len(archetypes)]
+
+        def node(x,y,r=24,fill=ink): d.ellipse((x-r,y-r,x+r,y+r),fill=fill)
+        if art in ("person","liver","stomach","lungs","heart","blood"):
+            # Central human silhouette with a topic-specific organ highlighted.
+            head=58; d.ellipse((cx-head,570-head,cx+head,570+head),fill=ink)
+            d.rounded_rectangle((cx-72,635,cx+72,1010),radius=65,fill=ink)
+            d.line((cx-42,970,cx-145,1250),fill=ink,width=45); d.line((cx+42,970,cx+145,1250),fill=ink,width=45)
+            d.line((cx-55,700,cx-220,900),fill=ink,width=38); d.line((cx+55,700,cx+220,900),fill=ink,width=38)
+            if art=="liver":
+                d.rounded_rectangle((cx+12,790,cx+190,910),radius=55,fill=(30,30,30,255)); d.arc((cx+25,790,cx+180,900),180,330,fill=(245,245,240,255),width=5)
+            elif art=="stomach":
+                d.arc((cx-20,760,cx+180,1030),260,100,fill=(20,20,20,255),width=48)
+            elif art=="lungs":
+                d.line((cx,720,cx,870),fill=(245,245,245,255),width=16)
+                d.ellipse((cx-155,770,cx-15,1010),outline=(245,245,245,255),width=17); d.ellipse((cx+15,770,cx+155,1010),outline=(245,245,245,255),width=17)
+            elif art=="heart":
+                d.polygon([(cx,920),(cx-105,820),(cx-145,875),(cx-125,950),(cx,1060),(cx+125,950),(cx+145,875),(cx+105,820)],fill=(245,245,245,255))
+            elif art=="blood":
+                for j in range(13):
+                    x=rng.randint(280,800); y=rng.randint(760,1130)
+                    d.ellipse((x-14,y-25,x+14,y+25),outline=ink,width=6)
+        elif art in ("bottle","capsule","pills"):
+            if art=="bottle":
+                d.rounded_rectangle((390,690,690,1190),radius=70,outline=ink,width=14)
+                d.rectangle((455,620,625,700),outline=ink,width=12)
+                d.rounded_rectangle((425,870,655,1030),radius=18,fill=ink)
+                d.text((462,920),"EtOH",font=body_font,fill=(255,255,255,255))
+            elif art=="capsule":
+                d.rounded_rectangle((290,820,790,1030),radius=105,outline=ink,width=14)
+                d.line((540,830,540,1020),fill=ink,width=12)
+                d.pieslice((300,830,520,1020),90,270,fill=ink)
+            else:
+                for j in range(5):
+                    x=330+(j%3)*210; y=820+(j//3)*210
+                    d.rounded_rectangle((x,y,x+155,y+78),radius=38,outline=ink,width=9)
+                    d.line((x+78,y+5,x+78,y+73),fill=ink,width=6)
+        elif art in ("timeline","bars","wave"):
+            d.line((210,1170,870,1170),fill=ink,width=9); d.line((210,1170,210,680),fill=ink,width=9)
+            if art=="bars":
+                for j,h in enumerate([130,250,390,300,470]):
+                    x=300+j*110; d.rounded_rectangle((x,1170-h,x+62,1170),radius=15,fill=ink)
+            elif art=="wave":
+                pts=[]
+                for x in range(230,880,8): pts.append((x,930+int(145*math.sin((x-230)/38))))
+                d.line(pts,fill=ink,width=12)
+            else:
+                for j in range(5):
+                    x=280+j*135; d.line((x,860,x,1170),fill=ink,width=8); node(x,860,22)
+                    d.rounded_rectangle((x-48,720,x+48,800),radius=18,outline=ink,width=5)
+        elif art in ("network","molecule","gas","warning","flow"):
+            pts=[(rng.randint(300,780),rng.randint(720,1130)) for _ in range(7)]
             for a,b in zip(pts,pts[1:]+pts[:1]): d.line((*a,*b),fill=ink,width=8)
-            for j,(x,y) in enumerate(pts):
-                rr=35 if j==0 else 24; d.ellipse((x-rr,y-rr,x+rr,y+rr),fill=ink)
-            for j in range(7):
-                x=300+(j*97+phase*28)%480; d.ellipse((x-8,790+(j%3)*95,x+8,806+(j%3)*95),fill=ink)
-        elif any(k in kind.lower() for k in ["lek","dawk","tablet","farmak","odtrut"]):
-            d.rounded_rectangle((320,800,760,1030),radius=115,outline=ink,width=12)
-            d.line((540,805,540,1025),fill=ink,width=10)
-            d.arc((340,820,740,1010),180,360,fill=grey,width=5)
-            for j in range(6):
-                x=330+j*85; y=1120+(j%2)*70
-                d.ellipse((x-18,y-18,x+18,y+18),fill=ink)
-        elif any(k in kind.lower() for k in ["wykres","stęż","poziom","czas","dawka","krzyw"]):
-            d.line((230,1120,230,680),fill=ink,width=9); d.line((230,1120,860,1120),fill=ink,width=9)
-            pts=[(250,1060),(360,980),(470,780),(580,730),(690,900),(820,1030)]
-            d.line(pts,fill=ink,width=12,joint="curve")
-            for x,y in pts: d.ellipse((x-12,y-12,x+12,y+12),fill=ink)
-        else:
-            # abstract molecule / toxic particles
-            pts=[(350,820),(510,700),(700,820),(650,1040),(430,1080),(800,1080)]
-            for a,b in zip(pts,pts[1:]+pts[:1]): d.line((*a,*b),fill=ink,width=8)
-            for j,(x,y) in enumerate(pts):
-                r=46 if j%2==0 else 30; d.ellipse((x-r,y-r,x+r,y+r),fill=ink)
-            d.ellipse((475,865,645,1035),outline=grey,width=5)
+            for x,y in pts: node(x,y,rng.randint(22,44))
+            if art=="warning":
+                d.polygon([(540,650),(830,1160),(250,1160)],outline=ink,fill=(246,246,243,255))
+                d.text((505,850),"!",font=title_font,fill=ink)
+            elif art=="flow":
+                for j in range(3):
+                    y=720+j*180; d.rounded_rectangle((300,y,780,y+105),radius=28,outline=ink,width=8)
+                    if j<2: d.line((540,y+105,540,y+165),fill=ink,width=8); d.polygon([(520,y+145),(560,y+145),(540,y+170)],fill=ink)
+        # Small floating particles, with a different constellation every time.
+        for _ in range(18):
+            x=rng.randint(170,910); y=rng.randint(570,1320); r=rng.randint(4,11)
+            d.ellipse((x-r,y-r,x+r,y+r),fill=(20,20,20,rng.randint(70,170)))
 
     scene_count=max(6,min(10,len(captions)))
     per_scene=total/scene_count

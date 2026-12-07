@@ -152,6 +152,16 @@ if lessons:
                     st.success("Film gotowy — odśwież feed.")
                     st.rerun()
                 except Exception as e: st.error(f"Nie udało się wygenerować filmu: {e}")
+            saved_path=st.session_state.get("videos",{}).get(i)
+            if saved_path and Path(saved_path).exists():
+                st.download_button(
+                    "⬇️ Pobierz film MP4",
+                    data=Path(saved_path).read_bytes(),
+                    file_name=f"StudyTok_lekcja_{i+1:02d}.mp4",
+                    mime="video/mp4",
+                    key=f"download_video_{i}",
+                    use_container_width=True,
+                )
             st.divider()
 
 st.caption("StudyTok · Wersja beta. Feed przewijany pionowo; generowanie treści i lektora wymaga klucza API OpenAI. Nie przesyłaj dokumentów z danymi osobowymi.")

@@ -1,0 +1,2 @@
+# studytok
+moja aplikacja studytok

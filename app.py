@@ -50,6 +50,7 @@ MATERIAŁ:
     return json.loads(r.choices[0].message.content)["lessons"]
 
 def render_video(lesson,index):
+    """Render a minimalist, motion-led educational short in the reference style."""
     key=os.getenv("OPENAI_API_KEY","")
     if not key: raise RuntimeError("Brak OPENAI_API_KEY.")
     client=OpenAI(api_key=key)
@@ -57,59 +58,113 @@ def render_video(lesson,index):
     mp3=out/f"lesson_{index+1}.mp3"; mp4=out/f"lesson_{index+1}.mp4"
     speech=client.audio.speech.create(model="tts-1",voice="nova",input=lesson["voiceover"])
     speech.stream_to_file(str(mp3))
-
     probe=subprocess.run(["ffprobe","-v","error","-show_entries","format=duration","-of","default=noprint_wrappers=1:nokey=1",str(mp3)],capture_output=True,text=True)
     if probe.returncode: raise RuntimeError("Nie udało się odczytać długości nagrania: "+probe.stderr[-500:])
     total=max(12.0,float(probe.stdout.strip()))
-    captions=lesson.get("captions",[]) or [lesson.get("title","Najważniejsze informacje")]
-    title=lesson.get("title","Mini lekcja")
+    captions=[str(x) for x in lesson.get("captions",[]) if str(x).strip()] or [lesson.get("title","Najważniejsze informacje")]
+    title=str(lesson.get("title","Mini lekcja"))
     W,H=1080,1920
     try:
         regular="/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
         bold="/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
-        title_font=ImageFont.truetype(bold,78); body_font=ImageFont.truetype(bold,58); small_font=ImageFont.truetype(regular,32)
+        title_font=ImageFont.truetype(bold,82); body_font=ImageFont.truetype(bold,66)
+        small_font=ImageFont.truetype(bold,28); tiny_font=ImageFont.truetype(regular,25)
     except OSError:
-        title_font=body_font=small_font=ImageFont.load_default()
-    palettes=[((10,20,42),(36,72,112),(92,72,170)),((27,17,42),(90,40,100),(180,70,100)),((7,38,43),(16,100,95),(62,160,130)),((38,25,10),(120,72,20),(210,145,55)),((20,25,35),(55,65,95),(100,120,180)),((30,15,20),(120,35,55),(210,80,95)),((10,30,35),(20,95,120),(60,170,190)),((25,20,45),(70,55,130),(145,115,220))]
-    scene_count=max(5,min(8,len(captions)))
+        title_font=body_font=small_font=tiny_font=ImageFont.load_default()
+
+    def centered(draw,text,y,font,fill=(15,15,15,255),max_width=850):
+        lines=[]
+        words=str(text).split(); line=""
+        for word in words:
+            test=(line+" "+word).strip()
+            if draw.textbbox((0,0),test,font=font)[2] <= max_width: line=test
+            else:
+                if line: lines.append(line)
+                line=word
+        if line: lines.append(line)
+        line_h=draw.textbbox((0,0),"Ag",font=font)[3]+18
+        for ln in lines[:5]:
+            box=draw.textbbox((0,0),ln,font=font); x=(W-(box[2]-box[0]))//2
+            draw.text((x,y),ln,font=font,fill=fill); y+=line_h
+        return y
+
+    def draw_person(d,cx,cy,scale=1.0):
+        # Minimal human pictogram with a faint floor ellipse for a dimensional stage.
+        r=int(42*scale); d.ellipse((cx-r,cy-r,cx+r,cy+r),fill=(12,12,12,255))
+        sw=max(12,int(28*scale)); d.rounded_rectangle((cx-sw//2,cy+r,cx+sw//2,cy+int(300*scale)),radius=sw//2,fill=(12,12,12,255))
+        d.line((cx,cy+int(100*scale),cx-int(85*scale),cy+int(230*scale)),fill=(12,12,12,255),width=max(10,int(22*scale)))
+        d.line((cx,cy+int(100*scale),cx+int(85*scale),cy+int(230*scale)),fill=(12,12,12,255),width=max(10,int(22*scale)))
+        d.line((cx,cy+int(290*scale),cx-int(65*scale),cy+int(450*scale)),fill=(12,12,12,255),width=max(12,int(26*scale)))
+        d.line((cx,cy+int(290*scale),cx+int(65*scale),cy+int(450*scale)),fill=(12,12,12,255),width=max(12,int(26*scale)))
+        d.ellipse((cx-int(180*scale),cy+int(440*scale),cx+int(180*scale),cy+int(480*scale)),outline=(110,110,110,130),width=4)
+
+    def draw_visual(d,kind,phase):
+        ink=(12,12,12,255); grey=(130,130,130,180); cx=540; cy=940
+        # thin perspective floor grid, matching the clean monochrome reference
+        for off in range(-500,501,125):
+            d.line((cx+off,1450,cx+off//4,1200),fill=(0,0,0,18),width=2)
+        for yy in (1260,1320,1390,1470): d.line((120,yy,960,yy),fill=(0,0,0,18),width=2)
+        if any(k in kind.lower() for k in ["alkohol","człowiek","organizm","pacjent","objaw","zatruc"]):
+            draw_person(d,cx,cy-250,0.82)
+            # moving path / particles around the figure
+            for j in range(9):
+                x=300+(j*91+phase*37)%480; y=600+(j*137+phase*61)%720
+                d.ellipse((x-9,y-9,x+9,y+9),fill=ink)
+            d.arc((260,620,820,1280),190,345,fill=grey,width=5)
+        elif any(k in kind.lower() for k in ["neuron","nerw","mózg","methemoglob","krew","transport"]):
+            pts=[(260,850),(420,720),(580,880),(760,690),(850,950),(620,1080),(390,1050)]
+            for a,b in zip(pts,pts[1:]+pts[:1]): d.line((*a,*b),fill=ink,width=8)
+            for j,(x,y) in enumerate(pts):
+                rr=35 if j==0 else 24; d.ellipse((x-rr,y-rr,x+rr,y+rr),fill=ink)
+            for j in range(7):
+                x=300+(j*97+phase*28)%480; d.ellipse((x-8,790+(j%3)*95,x+8,806+(j%3)*95),fill=ink)
+        elif any(k in kind.lower() for k in ["lek","dawk","tablet","farmak","odtrut"]):
+            d.rounded_rectangle((320,800,760,1030),radius=115,outline=ink,width=12)
+            d.line((540,805,540,1025),fill=ink,width=10)
+            d.arc((340,820,740,1010),180,360,fill=grey,width=5)
+            for j in range(6):
+                x=330+j*85; y=1120+(j%2)*70
+                d.ellipse((x-18,y-18,x+18,y+18),fill=ink)
+        elif any(k in kind.lower() for k in ["wykres","stęż","poziom","czas","dawka","krzyw"]):
+            d.line((230,1120,230,680),fill=ink,width=9); d.line((230,1120,860,1120),fill=ink,width=9)
+            pts=[(250,1060),(360,980),(470,780),(580,730),(690,900),(820,1030)]
+            d.line(pts,fill=ink,width=12,joint="curve")
+            for x,y in pts: d.ellipse((x-12,y-12,x+12,y+12),fill=ink)
+        else:
+            # abstract molecule / toxic particles
+            pts=[(350,820),(510,700),(700,820),(650,1040),(430,1080),(800,1080)]
+            for a,b in zip(pts,pts[1:]+pts[:1]): d.line((*a,*b),fill=ink,width=8)
+            for j,(x,y) in enumerate(pts):
+                r=46 if j%2==0 else 30; d.ellipse((x-r,y-r,x+r,y+r),fill=ink)
+            d.ellipse((475,865,645,1035),outline=grey,width=5)
+
+    scene_count=max(6,min(10,len(captions)))
     per_scene=total/scene_count
     clip_paths=[]
     for i in range(scene_count):
-        cap=str(captions[i % len(captions)])
-        c1,c2,c3=palettes[i % len(palettes)]
-        img=Image.new("RGB",(W,H)); pix=img.load()
-        for y in range(H):
-            t=y/H
-            col=tuple(int(c1[k]*(1-t)+c2[k]*t) for k in range(3))
-            for x in range(W): pix[x,y]=col
-        d=ImageDraw.Draw(img,"RGBA")
-        # dynamic graphic motif, different on every scene
-        d.ellipse((650-i*25,130,1190-i*25,670),fill=(*c3,95))
-        d.ellipse((-230+i*38,1220,470+i*38,1920),fill=(*c3,70))
-        d.rounded_rectangle((70,115,1010,1805),radius=55,outline=(255,255,255,80),width=4)
-        d.text((120,190),f"STUDYTOK  /  {i+1:02d}",font=small_font,fill=(190,215,255,255))
+        cap=captions[i % len(captions)]
+        img=Image.new("RGB",(W,H),(246,246,243)); d=ImageDraw.Draw(img,"RGBA")
+        # Soft off-white background, black editorial typography and pill labels.
+        d.rounded_rectangle((95,105,985,185),radius=38,fill=(255,255,255,235),outline=(20,20,20,30),width=2)
+        d.text((135,128),f"STUDYTOK     /     {i+1:02d}",font=small_font,fill=(15,15,15,255))
         if i==0:
-            y=440
-            for line in textwrap.wrap(title,width=20):
-                d.text((115,y),line,font=title_font,fill=(255,255,255,255),stroke_width=1); y+=105
-            d.rounded_rectangle((120,1050,960,1064),radius=7,fill=(*c3,255))
-            d.text((120,1125),"ZACZYNAMY",font=body_font,fill=(255,255,255,255))
+            centered(d,title,300,title_font)
+            d.line((220,560,860,560),fill=(20,20,20,255),width=4)
+            draw_visual(d,title,0)
+            centered(d,"ZACZNIJMY OD PODSTAW",1510,small_font)
         else:
-            d.text((120,420),f"PUNKT {i:02d}",font=small_font,fill=(190,215,255,255))
-            wrapped=textwrap.wrap(cap,width=23)
-            y=600
-            for line in wrapped[:6]:
-                d.text((120,y),line,font=body_font,fill=(255,255,255,255),stroke_width=1); y+=82
-            # animated-looking accent bars and progress indicator
-            d.rounded_rectangle((120,1320,960,1344),radius=12,fill=(255,255,255,65))
-            d.rounded_rectangle((120,1320,120+840*(i+1)/scene_count,1344),radius=12,fill=(*c3,255))
-            d.text((120,1400),"ZAPAMIĘTAJ TEN ELEMENT",font=small_font,fill=(225,235,255,255))
-        d.text((120,1690),"KRÓTKA LEKCJA • TOKSYKOLOGIA",font=small_font,fill=(210,220,240,220))
+            draw_visual(d,cap,i)
+            # Caption appears as a compact editorial subtitle near the bottom.
+            d.rounded_rectangle((95,1450,985,1770),radius=28,fill=(255,255,255,245),outline=(20,20,20,35),width=2)
+            centered(d,cap,1510,body_font,max_width=800)
+        d.text((130,1810),"KRÓTKA LEKCJA  •  ZAPAMIĘTAJ",font=tiny_font,fill=(80,80,80,255))
         image_path=out/f"scene_{index+1}_{i+1}.png"; img.save(image_path)
         clip_path=out/f"scene_{index+1}_{i+1}.mp4"
         frames=max(1,int(round(per_scene*25)))
-        zoom_expr="min(zoom+0.0007,1.045)" if i%2==0 else "if(lte(zoom,1.0),1.045,max(1.0,zoom-0.0007))"
-        vf=f"zoompan=z='{zoom_expr}':d={frames}:s=1080x1920:fps=25,format=yuv420p"
+        # Gentle camera drift/zoom creates continuous motion; visual changes at every scene cut.
+        if i%2==0: zoom="min(zoom+0.00055,1.035)"
+        else: zoom="if(lte(zoom,1.0),1.035,max(1.0,zoom-0.00055))"
+        vf=f"zoompan=z='{zoom}':d={frames}:s=1080x1920:fps=25,format=yuv420p"
         cmd=["ffmpeg","-y","-loop","1","-i",str(image_path),"-vf",vf,"-t",f"{per_scene:.3f}","-an","-c:v","libx264","-preset","veryfast","-pix_fmt","yuv420p",str(clip_path)]
         result=subprocess.run(cmd,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
         if result.returncode: raise RuntimeError("FFmpeg scena: "+result.stderr[-1000:])

@@ -12,11 +12,12 @@ load_dotenv()
 st.set_page_config(page_title="StudyTok", page_icon="🎬", layout="wide")
 
 VOICE_PRESETS = {
-    "Męski, spokojny i niski": ("onyx", "Mów po polsku spokojnym, niskim, ciepłym męskim głosem. Tempo umiarkowane, wyraźna dykcja, naturalne pauzy. Brzmij jak opanowany wykładowca tłumaczący materiał studentom. Bez przesadnej teatralności."),
-    "Męski, ciepły i naturalny": ("echo", "Mów po polsku ciepłym, naturalnym męskim głosem. Tempo umiarkowane, wyraźna dykcja i łagodne intonacje."),
-    "Neutralny, spokojny": ("alloy", "Mów po polsku spokojnie i naturalnie, z wyraźną dykcją i umiarkowanym tempem.")
+    "Męski, ciepły narrator dokumentalny (polecany)": ("echo", "Mów po polsku ciepłym, pełnym, naturalnym męskim głosem. Brzmij jak profesjonalny narrator filmu edukacyjnego lub dokumentalnego. Prowadź narrację dynamicznie, ale bez pośpiechu: zmieniaj intonację zgodnie ze znaczeniem zdań, delikatnie podkreślaj kluczowe informacje, ożywiaj głos przy ciekawostkach i ważnych faktach, a przy wyjaśnieniach zwalniaj. Rób krótkie, naturalne pauzy między myślami. Zachowaj przyjemną, niewymuszoną barwę i wyraźną polską dykcję. Nie brzmi monotonnie, nie czytaj jak automat ani jak prezenter reklamowy."),
+    "Męski, niski i spokojny": ("onyx", "Mów po polsku niskim, ciepłym, spokojnym męskim głosem. Zachowaj naturalną dynamikę intonacji, wyraźną dykcję i krótkie pauzy. Podkreślaj ważne informacje bez przesadnej teatralności."),
+    "Męski, naturalny i energiczniejszy": ("echo", "Mów po polsku naturalnym, ciepłym męskim głosem. Prowadź narrację żywo i angażująco, ze zmienną intonacją, wyraźnym akcentowaniem najważniejszych pojęć i naturalnymi pauzami. Nie przyspieszaj nadmiernie i unikaj monotonii."),
+    "Neutralny, spokojny": ("alloy", "Mów po polsku spokojnie i naturalnie, z wyraźną dykcją, umiarkowanym tempem i subtelną zmianą intonacji.")
 }
-selected_voice = st.selectbox("🎙️ Głos lektora", list(VOICE_PRESETS.keys()), index=0, help="Możesz zmienić głos przed wygenerowaniem filmu.")
+selected_voice = st.selectbox("🎙️ Głos lektora", list(VOICE_PRESETS.keys()), index=0, help="Polecany jest ciepły, dynamiczny narrator dokumentalny. Zmień głos przed generowaniem filmu.")
 voice_name, voice_instructions = VOICE_PRESETS[selected_voice]
 st.markdown("""
 <style>

@@ -13,11 +13,11 @@ st.set_page_config(page_title="StudyTok", page_icon="🎬", layout="wide")
 
 VOICE_PRESETS = {
     "Męski, ciepły narrator dokumentalny (polecany)": ("echo", "Mów po polsku jak rodzimy użytkownik języka polskiego z Polski. Używaj naturalnej polskiej wymowy i polskiej melodii zdania. Bez angielskiego akcentu, bez angielskiej intonacji, bez anglicyzowania samogłosek i spółgłosek. Ciepły, pełny, naturalny męski głos. Brzmij jak profesjonalny narrator filmu edukacyjnego lub dokumentalnego. Prowadź narrację dynamicznie, ale bez pośpiechu: zmieniaj intonację zgodnie ze znaczeniem zdań, delikatnie podkreślaj kluczowe informacje, ożywiaj głos przy ciekawostkach i ważnych faktach, a przy wyjaśnieniach zwalniaj. Rób krótkie, naturalne pauzy między myślami. Zachowaj przyjemną, niewymuszoną barwę i wyraźną polską dykcję. Nie brzmi monotonnie, nie czytaj jak automat ani jak prezenter reklamowy."),
-    "Męski, niski i spokojny": ("onyx", "Mów po polsku jak rodzimy użytkownik języka polskiego z Polski, z naturalną polską wymową i intonacją; bez angielskiego akcentu. Niskim, ciepłym, spokojnym męskim głosem. Zachowaj naturalną dynamikę intonacji, wyraźną dykcję i krótkie pauzy. Podkreślaj ważne informacje bez przesadnej teatralności."),
+    "Męski, niski i spokojny (domyślny)": ("onyx", "Mów wyłącznie po polsku, jak rodzimy lektor z Polski. Używaj naturalnej polskiej fonetyki, polskiego akcentu wyrazowego i polskiej melodii zdań. Unikaj angielskiej intonacji, angielskiej artykulacji samogłosek i spółgłosek oraz obcego akcentu. Głos męski, wyraźnie niski, pełny, ciepły i spokojny; nie wymuszaj sztucznego basu. Tempo umiarkowane, wyraźna dykcja, naturalne pauzy. Brzmij jak dojrzały narrator filmu dokumentalnego, nie jak lektor reklamowy."),
     "Męski, naturalny i energiczniejszy": ("echo", "Mów po polsku jak rodzimy użytkownik języka polskiego z Polski, z naturalną polską wymową i intonacją; bez angielskiego akcentu. Naturalnym, ciepłym męskim głosem. Prowadź narrację żywo i angażująco, ze zmienną intonacją, wyraźnym akcentowaniem najważniejszych pojęć i naturalnymi pauzami. Nie przyspieszaj nadmiernie i unikaj monotonii."),
     "Neutralny, spokojny": ("alloy", "Mów po polsku z naturalną polską wymową i intonacją, bez angielskiego akcentu. Spokojnie i naturalnie, z wyraźną dykcją, umiarkowanym tempem i subtelną zmianą intonacji.")
 }
-selected_voice = st.selectbox("🎙️ Głos lektora", list(VOICE_PRESETS.keys()), index=0, help="Polecany jest ciepły, dynamiczny narrator dokumentalny. Zmień głos przed generowaniem filmu.")
+selected_voice = st.selectbox("🎙️ Głos lektora", list(VOICE_PRESETS.keys()), index=1, help="Domyślnie: niższy, spokojny głos męski. Możesz zmienić głos przed generowaniem filmów.")
 voice_name, voice_instructions = VOICE_PRESETS[selected_voice]
 st.markdown("""
 <style>
@@ -237,6 +237,27 @@ def render_video(lesson,index,voice_name,voice_instructions):
     if r.returncode: raise RuntimeError("Dodawanie lektora: "+r.stderr[-1000:])
     return mp4
 
+def render_combined_video(videos):
+    """Łączy gotowe filmy w kolejności lekcji — bez generowania nowej treści."""
+    out = Path("output")
+    out.mkdir(exist_ok=True)
+    target = out / "StudyTok_calosc.mp4"
+    concat_file = out / "all_lessons.txt"
+    paths = [Path(videos[i]).resolve() for i in sorted(videos)]
+    if not paths or any(not p.exists() for p in paths):
+        raise RuntimeError("Brakuje któregoś z gotowych filmów.")
+    lines = ["file '" + str(p).replace("'", "'\\''") + "'" for p in paths]
+    concat_file.write_text("\\n".join(lines) + "\\n", encoding="utf-8")
+    result = subprocess.run(
+        ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat_file),
+         "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+         "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(target)],
+        capture_output=True, text=True
+    )
+    if result.returncode:
+        raise RuntimeError("Łączenie filmów nie powiodło się: " + result.stderr[-1200:])
+    return target
+
 def render_feed(lessons,videos):
     cards=[]
     for i,lesson in enumerate(lessons):
@@ -293,6 +314,37 @@ if lessons:
     st.subheader("📱 Twój feed StudyTok")
     st.caption("To jest widok do przewijania jak w TikToku — jedna lekcja na ekran. Filmy mają kilka zmieniających się scen i delikatny ruch obrazu.")
     render_feed(lessons,videos)
+    st.markdown("### ⚡ Generowanie automatyczne")
+    st.caption("Jedno kliknięcie uruchamia kolejno wszystkie lekcje. Gotowe filmy są pomijane, więc po przerwaniu możesz wznowić generowanie.")
+    if st.button("🚀 Wygeneruj wszystkie brakujące filmy", type="primary", use_container_width=True):
+        pending = [i for i in range(len(lessons))
+                   if not (st.session_state.get("videos", {}).get(i)
+                           and Path(st.session_state["videos"][i]).exists())]
+        if not pending:
+            st.success("Wszystkie filmy są już gotowe.")
+        else:
+            progress = st.progress(0, text="Przygotowuję generowanie…")
+            failures = []
+            for n, i in enumerate(pending, start=1):
+                lesson = lessons[i]
+                progress.progress((n-1)/len(pending),
+                                  text=f"Generuję lekcję {i+1}/{len(lessons)}: {lesson['title']}")
+                try:
+                    path = render_video(lesson, i, voice_name, voice_instructions)
+                    st.session_state.videos[i] = str(path)
+                except Exception as e:
+                    failures.append((i+1, str(e)))
+                    # Stop on first failure to avoid repeatedly hitting an API/quota error.
+                    break
+                progress.progress(n/len(pending),
+                                  text=f"Gotowe: {n}/{len(pending)} nowych filmów")
+            if failures:
+                st.error(f"Zatrzymano przy lekcji {failures[0][0]}. Błąd: {failures[0][1]}")
+                st.info("Wygenerowane wcześniej filmy zostają zapisane. Po rozwiązaniu problemu kliknij ponownie — aplikacja pominie gotowe materiały.")
+            else:
+                st.success("Wszystkie filmy zostały wygenerowane!")
+            st.rerun()
+
     with st.expander("✏️ Edytuj lekcje i generuj filmy",expanded=False):
         for i,lesson in enumerate(lessons):
             st.markdown(f"**{i+1:02d} · {lesson['title']}**")
@@ -318,5 +370,31 @@ if lessons:
                     use_container_width=True,
                 )
             st.divider()
+
+
+    st.markdown("### 🎞️ Cały materiał w jednym filmie")
+    st.caption("Połączone zostaną te same gotowe filmy, w kolejności lekcji — bez nowego skryptu, dodatkowego lektora ani nowych scen.")
+    if len(videos) == len(lessons) and len(lessons) > 0:
+        if st.button("🔗 Połącz wszystkie lekcje w jeden długi film", use_container_width=True):
+            try:
+                with st.spinner("Łączę gotowe filmy w jeden materiał…"):
+                    combined_path = render_combined_video(videos)
+                    st.session_state.combined_video = str(combined_path)
+                st.success("Gotowy jest jeden długi film!")
+                st.rerun()
+            except Exception as e:
+                st.error(f"Nie udało się połączyć filmów: {e}")
+        combined_path = st.session_state.get("combined_video")
+        if combined_path and Path(combined_path).exists():
+            st.download_button(
+                "⬇️ Pobierz cały materiał MP4",
+                data=Path(combined_path).read_bytes(),
+                file_name="StudyTok_calosc.mp4",
+                mime="video/mp4",
+                use_container_width=True,
+                key="download_combined_video",
+            )
+    else:
+        st.info(f"Najpierw wygeneruj wszystkie filmy: {len(videos)} z {len(lessons)} gotowych.")
 
 st.caption("StudyTok · Wersja beta. Filmy zawierają kilka animowanych scen; głos lektora wybierasz z listy. Generowanie treści i lektora wymaga klucza API OpenAI. Nie przesyłaj dokumentów z danymi osobowymi.")

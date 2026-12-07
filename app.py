@@ -247,7 +247,7 @@ def render_combined_video(videos):
     if not paths or any(not p.exists() for p in paths):
         raise RuntimeError("Brakuje któregoś z gotowych filmów.")
     lines = ["file '" + str(p).replace("'", "'\\''") + "'" for p in paths]
-    concat_file.write_text("\\n".join(lines) + "\\n", encoding="utf-8")
+    concat_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
     result = subprocess.run(
         ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat_file),
          "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
